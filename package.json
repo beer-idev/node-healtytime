@@ -1,0 +1,31 @@
+{
+  "name": "fcm-server",
+  "version": "1.0.0",
+  "description": "Firebase Cloud Messaging Server for HealthyTime App",
+  "main": "fcm_server.js",
+  "scripts": {
+    "start": "node fcm_server.js",
+    "dev": "nodemon fcm_server.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "firebase",
+    "fcm",
+    "push-notifications",
+    "healthytime",
+    "medicine-reminder"
+  ],
+  "author": "HealthyTime Team",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "firebase-admin": "^12.0.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}

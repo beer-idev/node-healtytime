@@ -1,0 +1,24 @@
+From 1033dfcb2b5d5e2e86114c0e77b466b2cc4cbde1 Mon Sep 17 00:00:00 2001
+From: beer-idev <beerdev.work@gmail.com>
+Date: Fri, 22 Aug 2025 02:09:40 +0700
+Subject: [PATCH] no message
+
+---
+ .env.example | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/.env.example b/.env.example
+index 6ee96af..029e8c3 100644
+--- a/.env.example
++++ b/.env.example
+@@ -2,7 +2,5 @@
+ PORT=3000
+ NODE_ENV=production
+ 
+-# Firebase Service Account Key (JSON format)
+-# Copy จาก server_example/serviceAccountKey.json
+ GOOGLE_APPLICATION_CREDENTIALS_JSON={
+   }
+-- 
+2.43.0.windows.1
+
