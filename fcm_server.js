@@ -2,6 +2,9 @@
 const admin = require('firebase-admin');
 const express = require('express');
 const cors = require('cors');
+const schedule = require('node-schedule');
+
+const jobs = new Map();
 
 const app = express();
 app.use(cors());
@@ -9,7 +12,7 @@ app.use(express.json());
 
 // เริ่มต้น Firebase Admin SDK
 let serviceAccount;
-
+const ANDROID_CHANNEL_ID = 'medicine_reminders';
 if (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON) {
   // สำหรับ Railway deployment (ใช้ environment variable)
   serviceAccount = JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
@@ -25,6 +28,27 @@ admin.initializeApp({
 });
 
 const messaging = admin.messaging();
+
+function buildMessage({ token, title, body, data }) {
+  return {
+    token,
+    notification: { title, body },
+    data: data || {},
+    android: {
+      priority: 'high',
+      notification: {
+        channelId: ANDROID_CHANNEL_ID,
+        priority: 'max',
+        defaultSound: true,
+        defaultVibrateTimings: true,
+        defaultLightSettings: true,
+      },
+    },
+    apns: {
+      payload: { aps: { sound: 'default', badge: 1 } },
+    },
+  };
+}
 
 // ✅ ส่ง notification ไปยัง device token เดียว
 app.post('/send-notification', async (req, res) => {
@@ -198,54 +222,70 @@ app.post('/send-topic-notification', async (req, res) => {
 // ✅ ส่ง notification แบบ scheduled (ใช้ Cloud Functions)
 app.post('/schedule-notification', async (req, res) => {
   try {
-    const { token, title, body, data, scheduledTime } = req.body;
-
+    const { token, title, body, scheduledTime, data } = req.body;
     if (!token || !title || !body || !scheduledTime) {
-      return res.status(400).json({
-        error: 'Missing required fields: token, title, body, scheduledTime'
-      });
+      return res.status(400).json({ error: 'Missing token/title/body/scheduledTime' });
     }
 
-    // ตัวอย่างการส่งไปยัง Cloud Functions สำหรับ scheduled notifications
-    // ในที่นี้จะส่งทันที แต่ในความเป็นจริงควรใช้ Cloud Functions
-    
-    const message = {
-      token: token,
-      notification: {
-        title: title,
-        body: body,
-      },
-      data: {
-        ...data,
-        scheduledTime: scheduledTime,
-        type: 'scheduled'
-      },
-      android: {
-        priority: 'high',
-        notification: {
-          channelId: 'fcm_channel',
-          priority: 'max',
-          defaultSound: true,
-          defaultVibrateTimings: true,
-          defaultLightSettings: true,
-        },
-      },
-    };
+    const main = new Date(scheduledTime); // ต้องเป็น ISO string หรือ epoch ms
+    if (isNaN(main.getTime())) {
+      return res.status(400).json({ error: 'scheduledTime invalid date' });
+    }
 
-    const response = await messaging.send(message);
-    
-    res.json({
-      success: true,
-      messageId: response,
-      message: 'Scheduled notification queued successfully'
-    });
+    const now = new Date();
+    const offsets = [-15, 0, 15]; // นาที
+    const created = [];
 
-  } catch (error) {
-    console.error('Error scheduling notification:', error);
-    res.status(500).json({
-      error: 'Failed to schedule notification',
-      details: error.message
-    });
+    for (const m of offsets) {
+      const when = new Date(main.getTime() + m * 60 * 1000);
+      if (when <= now) continue; // ข้ามที่เลยไปแล้ว
+
+      const _title =
+        m < 0 ? '⚠️ เตรียมทานยา (15 นาที)'
+        : m > 0 ? '⏰ ทานยาแล้วหรือยัง? (+15 นาที)'
+        : title;
+
+      const msg = buildMessage({
+        token,
+        title: _title,
+        body,
+        data: { ...(data || {}), type: 'medicine_reminder', offsetMin: String(m), when: when.toISOString() },
+      });
+
+      // ตั้ง job
+      const job = schedule.scheduleJob(when, async () => {
+        try {
+          const id = await messaging.send(msg);
+          console.log('[SCHEDULED] sent', id, 'at', new Date().toISOString());
+        } catch (e) {
+          console.error('[SCHEDULED] send error', e);
+        }
+      });
+
+      const jobId = `${token.substr(0,12)}|${main.toISOString()}|${m}`;
+      jobs.set(jobId, job);
+      created.push({ jobId, when });
+    }
+
+    return res.json({ ok: true, created });
+  } catch (e) {
+    console.error('schedule-notification error:', e);
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/cancel-scheduled', async (req, res) => {
+  try {
+    const { jobId } = req.body;
+    const job = jobs.get(jobId);
+    if (job) {
+      job.cancel();
+      jobs.delete(jobId);
+      return res.json({ ok: true, cancelled: jobId });
+    }
+    return res.status(404).json({ ok: false, error: 'job not found' });
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
   }
 });
 
